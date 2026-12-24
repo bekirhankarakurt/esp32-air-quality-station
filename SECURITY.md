@@ -19,6 +19,10 @@ steps to reproduce, and the impact you expect. You should get an acknowledgement
 The station is meant for a trusted home or lab LAN.
 
 - UDP telemetry is not encrypted or authenticated. The CRC-32 detects corruption, not tampering.
+- The optional MQTT publisher (off by default) uses plain TCP. Readings and the broker user name and password
+  cross the network unencrypted, and the broker's identity is not verified. The credentials are build-time only,
+  are not logged, and are never readable or writable over HTTP. Like the Wi-Fi password, they are stored in clear
+  text in `firmware/sdkconfig` and in the firmware image, so do not share either.
 - The web dashboard and `POST /api/config` use plain HTTP without authentication. Anyone on the LAN can
   change the telemetry target, period and format. Wi-Fi credentials are build-time only and are never
   readable or writable over HTTP.

@@ -18,7 +18,7 @@ ESP32 firmware (ESP-IDF, C++17) that measures temperature, humidity and CO₂, c
 - **Byte-accurate sensor drivers.** SHT31 and SCD41 over I2C, with a CRC-8 check on every 16-bit word, staged error recovery (soft reset, SCD41 restart, I2C bus reset) and SCD41 fallback when the SHT31 fails.
 - **Signal processing on the device.** Moving-average filters, a 0–500 air-quality index built from CO₂, temperature and humidity sub-indices, comfort flags and dew point.
 - **Telemetry built for links that lose data.** UDP with a binary format that shares its framing with [embedded-telemetry-daemon](https://github.com/bekirhankarakurt/embedded-telemetry-daemon) (magic `0x544C4D59`, big-endian, CRC-32 trailer) and an optional JSON line. The receiver reports lost and reordered packets.
-- **Reliable firmware.** Wi-Fi reconnect with capped exponential backoff and jitter, config stored in NVS as a versioned blob with a CRC, a built-in web dashboard, no exceptions, and no heap use in the sampling loop.
+- **Reliable firmware.** Wi-Fi reconnect with capped exponential backoff and jitter, config stored in NVS as a versioned blob with a CRC, a built-in web dashboard, no exceptions, and no heap use in the sampling loop (unless MQTT is enabled).
 - **Tested without hardware.** The portable core runs the same code on the host as on the device. An emulated I2C bus with fault injection drives it in dependency-free unit tests, under ASan/UBSan, and in the simulator.
 
 ## Demo
@@ -155,8 +155,12 @@ Keep the SCD41 away from the ESP32 module and the voltage regulator. Their heat 
 | `AQ_I2C_SDA_GPIO` / `AQ_I2C_SCL_GPIO` | 21 / 22 (S3: 8 / 9) | I2C pins |
 | `AQ_I2C_FREQ_HZ` | `100000` | I2C clock |
 | `AQ_WEB_SERVER` | `y` | built-in dashboard on port 80 |
+| `AQ_MQTT` | `n` | also publish to an MQTT broker, see [MQTT](#mqtt-optional) |
+| `AQ_MQTT_HOST` / `AQ_MQTT_PORT` | empty / `1883` | broker IPv4 address or host name, and port |
+| `AQ_MQTT_USERNAME` / `AQ_MQTT_PASSWORD` | empty | broker login (empty = anonymous) |
+| `AQ_MQTT_TOPIC_PREFIX` | `air-quality` | first topic levels, up to 64 characters |
 
-Target, port, period, format, altitude and window are **runtime** settings. Kconfig only provides their defaults. They can be changed from the web page (`POST /api/config`), are stored in NVS, and survive reboots. Wi-Fi credentials are build-time only and are never exposed over HTTP.
+Target, port, period, format, altitude and window are **runtime** settings. Kconfig only provides their defaults. They can be changed from the web page (`POST /api/config`), are stored in NVS, and survive reboots. Wi-Fi and MQTT settings are build-time only and are never exposed over HTTP.
 
 ### Host (CMake)
 
@@ -221,6 +225,18 @@ Receivers reject packets with a wrong magic, version, type, length, CRC or level
 
 Invalid fields are written as `null`. On the device, `GET /api/live` returns the same object plus `rssi_dbm`, `wifi`, `udp_sent`, `udp_failed`, `wifi_reconnects` and `bus_recoveries`.
 
+### MQTT (optional)
+
+Enable `AQ_MQTT` in menuconfig and set the broker address. The station then publishes every sample to `<prefix>/<device id>/reading`, for example `air-quality/0051A001/reading`, in addition to UDP. The payload is the JSON object above without the trailing newline, whatever `AQ_TELEMETRY_FORMAT` is. Messages use QoS 0 and are not retained.
+
+- **Not encrypted.** The client uses plain TCP. Readings, user name and password can be read by anyone on the network path. Use it only on a trusted network, with a broker account that has no other use.
+- **Credentials.** They are handled like the Wi-Fi password: compiled in from menuconfig (`firmware/sdkconfig`, git-ignored), never logged, and not available in the dashboard or API.
+- **Broker outages.** The ESP-IDF client runs in its own task and retries every 10 s. Readings taken while it is disconnected are dropped, not stored. If an established connection stalls, handing over a reading can wait for the client's 3 s network timeout.
+- **Rate.** The client sends about one queued message per second, so use a sample period above 1000 ms.
+- **Invalid settings** turn MQTT off with an error in the serial log. The rest of the station keeps working.
+
+The topic, payload and validation code is unit-tested on the host, and CI compiles the firmware with MQTT enabled. The publisher has **not** been run on real hardware or against a broker.
+
 ### Air-quality index
 
 | Sub-index | Mapping |
@@ -259,7 +275,7 @@ AQI = max(sub-indices). Levels: **good** 0–50 · **moderate** 51–100 · **po
 | UDP, no acks; sequence numbers + CRC-32 | fire-and-forget is cheap for a sensor; loss is visible at the receiver | lost samples are not retransmitted |
 | Fixed big-endian layout written byte by byte | portable across MCUs/hosts, no packing or aliasing UB | manual (de)serialisation, pinned by tests |
 | Config as versioned CRC blob in NVS | atomic update, detects corruption, falls back to Kconfig defaults | layout change requires a version bump |
-| No exceptions / RTTI; all buffers fixed-size | deterministic memory, smaller image; heap only used by IDF during init | explicit `Result` / error codes |
+| No exceptions / RTTI; all buffers fixed-size | deterministic memory, smaller image; heap only used by IDF during init (and per message by the MQTT client, if enabled) | explicit `Result` / error codes |
 
 ## Power and accuracy
 
@@ -295,11 +311,12 @@ scripts/smoke_test.sh build-asan
 | `air_quality` | CO₂ breakpoints and monotonicity, comfort sub-indices, levels, dew point reference values |
 | `telemetry` | binary round trip, header layout vs. daemon framing, every rejection path, every bit flip, exact JSON, malformed JSON |
 | `config` | IPv4 parsing, limits, NVS blob corruption, URL-encoded form updates are atomic |
+| `mqtt` | broker host, credential and topic-prefix validation, topic and payload building, buffer limits |
 | `backoff` | doubling, cap, jitter bounds, overflow safety |
 | `station` | nominal tracking vs. ground truth, CO₂ warm-up, missing SCD41, SHT31 fallback, 10 % fault injection, stale CO₂ |
 | `sim` | deterministic RNG, one-week room physics, SHT31/SCD41 emulator state machines |
 
-CI runs GCC and Clang builds with `-Werror`, an ASan/UBSan job, cppcheck and clang-tidy, a coverage job (fails below 90 % line coverage), CodeQL, and firmware builds for esp32 and esp32-s3 in `espressif/idf:v5.3.1`. Line coverage is about 97 %.
+CI runs GCC and Clang builds with `-Werror`, an ASan/UBSan job, cppcheck and clang-tidy, a coverage job (fails below 90 % line coverage), CodeQL, and firmware builds for esp32 and esp32-s3 in `espressif/idf:v5.3.1`, with MQTT off and on. Line coverage is about 97 %.
 
 ## Troubleshooting / FAQ
 
@@ -320,7 +337,7 @@ CI runs GCC and Clang builds with `-Werror`, an ASan/UBSan job, cppcheck and cla
 ```text
 .
 ├── lib/                       portable core (host + ESP-IDF component)
-│   ├── include/aq/            public headers: drivers, station, AQI, telemetry, config
+│   ├── include/aq/            public headers: drivers, station, AQI, telemetry, config, MQTT
 │   └── src/                   implementation
 ├── sim/                       host-only room model + byte-accurate SHT31/SCD41 I2C emulation
 ├── apps/
@@ -329,7 +346,7 @@ CI runs GCC and Clang builds with `-Werror`, an ASan/UBSan job, cppcheck and cla
 │   └── common/                RAII UDP socket, CLI helpers
 ├── tests/                     dependency-free unit tests (CTest)
 ├── firmware/                  ESP-IDF project
-│   ├── main/                  app, I2C bus, Wi-Fi manager, NVS store, UDP, web server, Kconfig
+│   ├── main/                  app, I2C bus, Wi-Fi manager, NVS store, UDP, MQTT, web server, Kconfig
 │   └── components/aqcore/     builds lib/ as an IDF component
 ├── scripts/smoke_test.sh      end-to-end simulator -> receiver check
 ├── docs/                      demo tape/GIF, Doxygen main page
@@ -346,7 +363,7 @@ CI runs GCC and Clang builds with `-Werror`, an ASan/UBSan job, cppcheck and cla
 - [ ] SGP41 VOC/NOx index
 - [ ] Deep-sleep battery mode with SCD41 single-shot measurements
 - [ ] OTA updates over HTTPS
-- [ ] MQTT publisher option
+- [x] MQTT publisher option (plain TCP, off by default)
 - [ ] E-paper display
 
 ## License
