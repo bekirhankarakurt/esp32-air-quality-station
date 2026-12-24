@@ -5,6 +5,7 @@ idf_component_register(
        "${core_dir}/src/backoff.cpp"
        "${core_dir}/src/config.cpp"
        "${core_dir}/src/crc.cpp"
+       "${core_dir}/src/mqtt.cpp"
        "${core_dir}/src/scd41.cpp"
        "${core_dir}/src/sensirion.cpp"
        "${core_dir}/src/sht31.cpp"
