@@ -40,6 +40,7 @@ add_library(aqcore STATIC
   lib/src/backoff.cpp
   lib/src/config.cpp
   lib/src/crc.cpp
+  lib/src/mqtt.cpp
   lib/src/scd41.cpp
   lib/src/sensirion.cpp
   lib/src/sht31.cpp
