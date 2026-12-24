@@ -16,6 +16,9 @@
 #include "udp_publisher.hpp"
 #include "web_server.hpp"
 #include "wifi_manager.hpp"
+#if CONFIG_AQ_MQTT
+#include "mqtt_publisher.hpp"
+#endif
 
 namespace fw {
 namespace {
@@ -41,6 +44,18 @@ aq::StationConfig menuconfig_defaults() noexcept {
     c.filter_window = CONFIG_AQ_FILTER_WINDOW;
     return c;
 }
+
+#if CONFIG_AQ_MQTT
+aq::MqttSettings mqtt_settings() noexcept {
+    aq::MqttSettings s{};
+    s.host = CONFIG_AQ_MQTT_HOST;
+    s.port = CONFIG_AQ_MQTT_PORT;
+    s.username = CONFIG_AQ_MQTT_USERNAME;
+    s.password = CONFIG_AQ_MQTT_PASSWORD;
+    s.topic_prefix = CONFIG_AQ_MQTT_TOPIC_PREFIX;
+    return s;
+}
+#endif
 
 std::uint32_t device_id() noexcept {
     std::uint8_t mac[6] = {};
@@ -81,6 +96,11 @@ public:
             ESP_LOGE(kTag, "UDP socket unavailable; telemetry disabled");
         }
         udp_.set_target(config_.target_ip, config_.target_port);
+#if CONFIG_AQ_MQTT
+        if (const esp_err_t err = mqtt_.start(mqtt_settings(), id_); err != ESP_OK) {
+            ESP_LOGE(kTag, "MQTT disabled: %s", esp_err_to_name(err));
+        }
+#endif
 #if CONFIG_AQ_WEB_SERVER
         if (const esp_err_t err = web_.start(); err != ESP_OK) {
             ESP_LOGE(kTag, "web server failed: %s", esp_err_to_name(err));
@@ -135,6 +155,9 @@ private:
                 diag_.udp_sent += datagrams - failed;
                 diag_.udp_failed += failed;
             }
+#if CONFIG_AQ_MQTT
+            mqtt_.publish(r);
+#endif
             state_.publish(r, diag_);
 
             if (r.seq % kLogEvery == 0) {
@@ -143,6 +166,10 @@ private:
                          static_cast<double>(r.humidity_pct), static_cast<unsigned>(r.co2_ppm),
                          static_cast<unsigned>(r.aqi), aq::to_string(r.level), static_cast<unsigned>(r.flags),
                          static_cast<unsigned>(r.error_count));
+#if CONFIG_AQ_MQTT
+                ESP_LOGI(kTag, "MQTT %s, queued=%u dropped=%u", mqtt_.connected() ? "connected" : "not connected",
+                         static_cast<unsigned>(mqtt_.queued()), static_cast<unsigned>(mqtt_.dropped()));
+#endif
             }
             xTaskDelayUntil(&last_wake, pdMS_TO_TICKS(config_.sample_period_ms));
         }
@@ -152,6 +179,9 @@ private:
     aq::Station station_;
     WifiManager wifi_;
     UdpPublisher udp_;
+#if CONFIG_AQ_MQTT
+    MqttPublisher mqtt_;
+#endif
     SharedState state_;
     WebServer web_{state_};
     aq::StationConfig config_{};

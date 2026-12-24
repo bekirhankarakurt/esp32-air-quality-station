@@ -73,4 +73,48 @@ menu "Air Quality Station"
         bool "Enable the built-in web page"
         default y
 
+    config AQ_MQTT
+        bool "Publish readings to an MQTT broker"
+        default n
+        help
+            Publish every sample as JSON in addition to UDP. The connection is
+            plain TCP: readings, user name and password are sent unencrypted.
+            Use it only on a trusted network.
+
+    config AQ_MQTT_HOST
+        string "MQTT broker address"
+        depends on AQ_MQTT
+        default ""
+        help
+            IPv4 address or host name, without "mqtt://" or a port.
+            MQTT stays off while this is empty or invalid.
+
+    config AQ_MQTT_PORT
+        int "MQTT broker port"
+        depends on AQ_MQTT
+        range 1 65535
+        default 1883
+
+    config AQ_MQTT_USERNAME
+        string "MQTT user name"
+        depends on AQ_MQTT
+        default ""
+        help
+            Leave empty for anonymous access.
+
+    config AQ_MQTT_PASSWORD
+        string "MQTT password"
+        depends on AQ_MQTT
+        default ""
+        help
+            Compiled into the firmware image like the Wi-Fi password.
+
+    config AQ_MQTT_TOPIC_PREFIX
+        string "MQTT topic prefix"
+        depends on AQ_MQTT
+        default "air-quality"
+        help
+            Readings go to <prefix>/<device id>/reading. Up to 64 printable
+            ASCII characters without spaces, "+", "#" or empty levels.
+
 endmenu
