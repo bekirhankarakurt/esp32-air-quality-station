@@ -108,3 +108,11 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh"
           idf.py size
+      - name: Build with MQTT enabled
+        shell: bash
+        working-directory: firmware
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py -B build-mqtt -D IDF_TARGET=${{ matrix.target }} -D SDKCONFIG=build-mqtt/sdkconfig \
+            -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.ci.mqtt" build
+          grep -qx 'CONFIG_AQ_MQTT=y' build-mqtt/sdkconfig

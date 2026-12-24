@@ -1,0 +1,5 @@
+# CI only: compile the optional MQTT publisher. Placeholder values, not a real broker.
+CONFIG_AQ_MQTT=y
+CONFIG_AQ_MQTT_HOST="broker.invalid"
+CONFIG_AQ_MQTT_USERNAME="station"
+CONFIG_AQ_MQTT_PASSWORD="placeholder"
