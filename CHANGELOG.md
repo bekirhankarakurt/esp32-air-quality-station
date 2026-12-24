@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Optional MQTT publisher (`AQ_MQTT`, off by default) that sends each reading as JSON to
+  `<prefix>/<device id>/reading` with QoS 0 and reconnects on its own. The connection is not encrypted.
+  Built in CI, not yet run on hardware or against a broker.
+
 ## [1.0.0] - 2026-11-04
 
 ### Added
